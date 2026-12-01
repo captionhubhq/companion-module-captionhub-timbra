@@ -17,9 +17,10 @@ export function UpdateVariableDefinitions(self: ModuleInstance): void {
 
 export function variableValuesFor(flowId: string, self: ModuleInstance): VariablesSchema {
 	const status = self.statuses.get(flowId)
+	const statusText = self.unreachableFlowIds.has(flowId) ? 'Offline' : (status?.human_state_short ?? '')
 	return {
 		[`${flowId}_name`]: self.flowName(flowId),
-		[`${flowId}_status`]: status?.human_state_short ?? '',
+		[`${flowId}_status`]: statusText,
 		[`${flowId}_phase`]: status?.phase ?? '',
 		[`${flowId}_muted`]: status?.muted ?? false,
 	}

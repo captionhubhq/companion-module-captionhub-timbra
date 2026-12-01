@@ -40,6 +40,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	config!: ModuleConfig
 	#flows: Flow[] = []
 	readonly #statuses = new Map<string, FlowStatus>()
+	// Flows whose last status check failed, so their buttons can show that
+	// they are out of touch rather than look stopped.
+	readonly #unreachableFlowIds = new Set<string>()
 
 	#client: TimbraClient | undefined
 	// Which flow each action or feedback on a button points at, keyed by that
@@ -65,6 +68,10 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		return this.#statuses
 	}
 
+	get unreachableFlowIds(): ReadonlySet<string> {
+		return this.#unreachableFlowIds
+	}
+
 	async init(config: ModuleConfig, _isFirstInit: boolean, secrets: ModuleSecrets): Promise<void> {
 		this.updateDefinitions()
 		await this.configUpdated(config, secrets)
@@ -80,6 +87,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		this.#stopTimers()
 		this.#generation++
 		this.#statuses.clear()
+		this.#unreachableFlowIds.clear()
 
 		if (!secrets.api_key) {
 			this.#client = undefined
@@ -138,15 +146,17 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		try {
 			const status = await this.#client.getStatus(flowId)
 			this.#statuses.set(flowId, status)
+			this.#unreachableFlowIds.delete(flowId)
 			this.#loggedErrors.clear()
 			this.updateStatus(InstanceStatus.Ok)
 		} catch (error) {
 			this.#statuses.delete(flowId)
+			this.#unreachableFlowIds.add(flowId)
 			this.#reportError(error, `Could not read the status of flow ${this.flowName(flowId)}`)
 		}
 
 		this.setVariableValues(variableValuesFor(flowId, this))
-		this.checkFeedbacks('flow_phase', 'flow_muted')
+		this.checkFeedbacks('flow_phase', 'flow_muted', 'flow_unreachable')
 		return this.#statuses.get(flowId)
 	}
 

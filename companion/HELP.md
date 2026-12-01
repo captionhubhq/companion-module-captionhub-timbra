@@ -14,7 +14,7 @@ The connection then lists the team's flows. New flows appear within a minute.
 
 Each flow has three ready-made buttons:
 
-- **Start or stop**: shows the flow's name and status. Green while it generates captions, blue while it starts, waits for audio or stops, and red on an error.
+- **Start or stop**: shows the flow's name and status. Green while it generates captions, blue while it starts, waits for audio or stops, and red on an error. It shows "Offline" in red when the module can't reach CaptionHub.
 - **Mute or unmute**: grey while the captions are muted. The flow keeps running.
 - **Clear**: clears the transcript an in-room flow is showing.
 
@@ -26,6 +26,7 @@ Start, stop, start or stop, restart, mute, unmute, mute or unmute, and clear tra
 
 - **Flow is in a phase**: stopped, starting, listening (waiting for audio), generating captions, stopping or error.
 - **Captions are muted**
+- **Flow status unavailable**: the module can't read the flow's status from CaptionHub.
 
 ### Variables
 

@@ -14,6 +14,7 @@ export const COLOURS = {
 export type FeedbacksSchema = {
 	flow_phase: { type: 'boolean'; options: { flow: string; phase: FlowPhase } }
 	flow_muted: { type: 'boolean'; options: { flow: string } }
+	flow_unreachable: { type: 'boolean'; options: { flow: string } }
 }
 
 export function UpdateFeedbacks(self: ModuleInstance): void {
@@ -48,6 +49,18 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			callback: (feedback) => {
 				self.watchFlow(feedback.id, feedback.options.flow)
 				return self.statuses.get(feedback.options.flow)?.muted === true
+			},
+			unsubscribe: (feedback) => self.unwatchFlow(feedback.id),
+		},
+		flow_unreachable: {
+			name: 'Flow status unavailable',
+			description: "Change the button style while the module can't read a flow's status from CaptionHub",
+			type: 'boolean',
+			defaultStyle: { bgcolor: COLOURS.error, color: COLOURS.white },
+			options: [flowOption(self)],
+			callback: (feedback) => {
+				self.watchFlow(feedback.id, feedback.options.flow)
+				return self.unreachableFlowIds.has(feedback.options.flow)
 			},
 			unsubscribe: (feedback) => self.unwatchFlow(feedback.id),
 		},

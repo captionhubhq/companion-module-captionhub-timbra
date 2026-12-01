@@ -29,6 +29,7 @@ export function UpdatePresets(self: ModuleInstance): void {
 				{ feedbackId: 'flow_phase', options: { flow: id, phase: 'starting' }, style: { bgcolor: COLOURS.busy } },
 				{ feedbackId: 'flow_phase', options: { flow: id, phase: 'stopping' }, style: { bgcolor: COLOURS.busy } },
 				{ feedbackId: 'flow_phase', options: { flow: id, phase: 'errored' }, style: { bgcolor: COLOURS.error } },
+				{ feedbackId: 'flow_unreachable', options: { flow: id }, style: { bgcolor: COLOURS.error } },
 			],
 		}
 
