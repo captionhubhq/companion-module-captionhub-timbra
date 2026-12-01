@@ -20,7 +20,7 @@ Each flow has three ready-made buttons:
 
 ### Actions
 
-Start, stop, start or stop, restart, mute, unmute, mute or unmute, and clear transcript. Starting a flow charges the team while it runs, as it does in CaptionHub.
+Start, stop, start or stop, restart, mute, unmute, mute or unmute, and clear transcript. Starting a flow charges the team while it runs, as it does in CaptionHub. When an action fails, for example for lack of credit, the connection shows a warning with the reason until an action succeeds.
 
 ### Feedbacks
 

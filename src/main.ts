@@ -57,6 +57,10 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	// The errors logged since the last successful request. A connection that
 	// stays down then logs each problem once, not on every status check.
 	readonly #loggedErrors = new Set<string>()
+	// Why the last button press failed, such as "Insufficient credit". It shows
+	// as a warning on the connection until a press succeeds, because an operator
+	// mid-show watches the Connections page, not the log.
+	#failedAction: string | undefined
 
 	// Read-only views for the actions, feedbacks, variables and presets. Only
 	// this class changes the state behind them.
@@ -88,6 +92,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		this.#generation++
 		this.#statuses.clear()
 		this.#unreachableFlowIds.clear()
+		this.#failedAction = undefined
 
 		if (!secrets.api_key) {
 			this.#client = undefined
@@ -132,10 +137,13 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	async runCommand(flowId: string, command: FlowCommand): Promise<void> {
 		if (!this.#client || !flowId) return
 
+		const context = `Could not ${command} flow ${this.flowName(flowId)}`
 		try {
 			await this.#client.run(flowId, command)
+			this.#failedAction = undefined
 		} catch (error) {
-			this.#reportError(error, `Could not ${command} flow ${this.flowName(flowId)}`)
+			this.#failedAction = `${context}: ${errorText(error)}`
+			this.#reportError(error, context)
 		}
 		await this.refreshStatus(flowId)
 	}
@@ -148,7 +156,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			this.#statuses.set(flowId, status)
 			this.#unreachableFlowIds.delete(flowId)
 			this.#loggedErrors.clear()
-			this.updateStatus(InstanceStatus.Ok)
+			this.#reportReachable()
 		} catch (error) {
 			this.#statuses.delete(flowId)
 			this.#unreachableFlowIds.add(flowId)
@@ -187,7 +195,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			const listChanged = JSON.stringify(flows.map(namesOnly)) !== JSON.stringify(this.#flows.map(namesOnly))
 			this.#flows = flows
 			this.#loggedErrors.clear()
-			this.updateStatus(InstanceStatus.Ok)
+			this.#reportReachable()
 			if (listChanged) {
 				this.updateDefinitions()
 				this.setVariableValues(Object.assign({}, ...flows.map((flow) => variableValuesFor(flow.flow_id, this))))
@@ -201,8 +209,16 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		this.#flowListTimer = setTimeout(() => void this.#refreshFlowList(generation), FLOW_LIST_REFRESH_MS)
 	}
 
+	#reportReachable(): void {
+		if (this.#failedAction) {
+			this.updateStatus(InstanceStatus.UnknownWarning, this.#failedAction)
+		} else {
+			this.updateStatus(InstanceStatus.Ok)
+		}
+	}
+
 	#reportError(error: unknown, context: string): void {
-		const message = error instanceof Error ? error.message : String(error)
+		const message = errorText(error)
 		const logLine = `${context}: ${message}`
 		if (!this.#loggedErrors.has(logLine)) {
 			this.#loggedErrors.add(logLine)
@@ -220,6 +236,10 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		clearTimeout(this.#pollTimer)
 		clearTimeout(this.#flowListTimer)
 	}
+}
+
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error)
 }
 
 function namesOnly(flow: Flow): [string, string] {
