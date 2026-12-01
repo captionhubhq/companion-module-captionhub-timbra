@@ -51,6 +51,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	// older settings sees the change when it finishes, and stops instead of
 	// running alongside the new loop.
 	#generation = 0
+	// The errors logged since the last successful request. A connection that
+	// stays down then logs each problem once, not on every status check.
+	readonly #loggedErrors = new Set<string>()
 
 	// Read-only views for the actions, feedbacks, variables and presets. Only
 	// this class changes the state behind them.
@@ -135,6 +138,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		try {
 			const status = await this.#client.getStatus(flowId)
 			this.#statuses.set(flowId, status)
+			this.#loggedErrors.clear()
 			this.updateStatus(InstanceStatus.Ok)
 		} catch (error) {
 			this.#statuses.delete(flowId)
@@ -172,6 +176,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			const flows = await this.#client.getFlows()
 			const listChanged = JSON.stringify(flows.map(namesOnly)) !== JSON.stringify(this.#flows.map(namesOnly))
 			this.#flows = flows
+			this.#loggedErrors.clear()
 			this.updateStatus(InstanceStatus.Ok)
 			if (listChanged) {
 				this.updateDefinitions()
@@ -188,7 +193,11 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 
 	#reportError(error: unknown, context: string): void {
 		const message = error instanceof Error ? error.message : String(error)
-		this.log('error', `${context}: ${message}`)
+		const logLine = `${context}: ${message}`
+		if (!this.#loggedErrors.has(logLine)) {
+			this.#loggedErrors.add(logLine)
+			this.log('error', logLine)
+		}
 
 		if (error instanceof TimbraApiError && error.isAuthenticationFailure) {
 			this.updateStatus(InstanceStatus.AuthenticationFailure, 'The API key was rejected')
