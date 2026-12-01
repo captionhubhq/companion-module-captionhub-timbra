@@ -1,0 +1,178 @@
+// A Companion connection to CaptionHub Timbra, so an operator can start, stop
+// and mute live captioning from a Stream Deck and see each flow's state on
+// its buttons.
+//
+// The module asks the API for a flow's status on a timer. It only asks about
+// flows that a button uses, so a team with many flows doesn't send one request
+// per flow per tick.
+
+import { InstanceBase, InstanceStatus, type SomeCompanionConfigField } from '@companion-module/base'
+import { TimbraApiError, TimbraClient, type Flow, type FlowCommand, type FlowStatus } from './api.js'
+import { DEFAULT_SERVER_URL, GetConfigFields, type ModuleConfig, type ModuleSecrets } from './config.js'
+import { UpdateActions, type ActionsSchema } from './actions.js'
+import { UpdateFeedbacks, type FeedbacksSchema } from './feedbacks.js'
+import { UpdatePresets } from './presets.js'
+import { UpdateVariableDefinitions, variableValuesFor, type VariablesSchema } from './variables.js'
+import { UpgradeScripts } from './upgrades.js'
+
+export type ModuleSchema = {
+	config: ModuleConfig
+	secrets: ModuleSecrets
+	actions: ActionsSchema
+	feedbacks: FeedbacksSchema
+	variables: VariablesSchema
+}
+
+export { UpgradeScripts }
+
+// New flows show up in the dropdowns within this long, without a restart.
+const FLOW_LIST_REFRESH_MS = 60_000
+
+export default class ModuleInstance extends InstanceBase<ModuleSchema> {
+	config!: ModuleConfig
+	flows: Flow[] = []
+	readonly statuses = new Map<string, FlowStatus>()
+
+	#client: TimbraClient | undefined
+	// Which flow each action or feedback on a button points at, keyed by that
+	// action's or feedback's id. Its values are the flows worth polling.
+	readonly #flowsInUse = new Map<string, string>()
+	#pollTimer: NodeJS.Timeout | undefined
+	#flowListTimer: NodeJS.Timeout | undefined
+
+	async init(config: ModuleConfig, _isFirstInit: boolean, secrets: ModuleSecrets): Promise<void> {
+		this.updateDefinitions()
+		await this.configUpdated(config, secrets)
+	}
+
+	async destroy(): Promise<void> {
+		this.#stopTimers()
+	}
+
+	async configUpdated(config: ModuleConfig, secrets: ModuleSecrets): Promise<void> {
+		this.config = config
+		this.#stopTimers()
+		this.statuses.clear()
+
+		if (!secrets.api_key) {
+			this.#client = undefined
+			this.updateStatus(InstanceStatus.BadConfig, 'Enter an API key')
+			return
+		}
+
+		this.#client = new TimbraClient({
+			serverUrl: config.server_url || DEFAULT_SERVER_URL,
+			apiKey: secrets.api_key.trim(),
+			teamId: (config.team_id ?? '').trim(),
+		})
+		this.updateStatus(InstanceStatus.Connecting)
+
+		await this.#refreshFlowList()
+		void this.#poll()
+	}
+
+	getConfigFields(): SomeCompanionConfigField[] {
+		return GetConfigFields()
+	}
+
+	updateDefinitions(): void {
+		UpdateActions(this)
+		UpdateFeedbacks(this)
+		UpdatePresets(this)
+		UpdateVariableDefinitions(this)
+	}
+
+	watchFlow(id: string, flowId: string): void {
+		const isNewFlow = !this.#watchedFlowIds().has(flowId)
+		this.#flowsInUse.set(id, flowId)
+		if (isNewFlow && flowId) void this.refreshStatus(flowId)
+	}
+
+	unwatchFlow(id: string): void {
+		this.#flowsInUse.delete(id)
+	}
+
+	async runCommand(flowId: string, command: FlowCommand): Promise<void> {
+		if (!this.#client || !flowId) return
+
+		try {
+			await this.#client.run(flowId, command)
+		} catch (error) {
+			this.#reportError(error, `Could not ${command} flow ${this.flowName(flowId)}`)
+		}
+		await this.refreshStatus(flowId)
+	}
+
+	async refreshStatus(flowId: string): Promise<FlowStatus | undefined> {
+		if (!this.#client) return undefined
+
+		try {
+			const status = await this.#client.getStatus(flowId)
+			this.statuses.set(flowId, status)
+			this.updateStatus(InstanceStatus.Ok)
+		} catch (error) {
+			this.statuses.delete(flowId)
+			this.#reportError(error, `Could not read the status of flow ${this.flowName(flowId)}`)
+		}
+
+		this.setVariableValues(variableValuesFor(flowId, this))
+		this.checkFeedbacks('flow_phase', 'flow_muted')
+		return this.statuses.get(flowId)
+	}
+
+	flowName(flowId: string): string {
+		return this.flows.find((flow) => flow.flow_id === flowId)?.name ?? flowId
+	}
+
+	#watchedFlowIds(): Set<string> {
+		return new Set([...this.#flowsInUse.values()].filter(Boolean))
+	}
+
+	// Polls one round, then schedules the next, so a slow response can't make
+	// rounds pile up behind each other.
+	async #poll(): Promise<void> {
+		await Promise.all([...this.#watchedFlowIds()].map(async (flowId) => this.refreshStatus(flowId)))
+
+		const intervalSeconds = Math.max(1, this.config.poll_interval || 2)
+		this.#pollTimer = setTimeout(() => void this.#poll(), intervalSeconds * 1000)
+	}
+
+	async #refreshFlowList(): Promise<void> {
+		if (!this.#client) return
+
+		try {
+			const flows = await this.#client.getFlows()
+			const listChanged = JSON.stringify(flows.map(namesOnly)) !== JSON.stringify(this.flows.map(namesOnly))
+			this.flows = flows
+			this.updateStatus(InstanceStatus.Ok)
+			if (listChanged) {
+				this.updateDefinitions()
+				this.setVariableValues(Object.assign({}, ...flows.map((flow) => variableValuesFor(flow.flow_id, this))))
+			}
+		} catch (error) {
+			this.#reportError(error, 'Could not list flows')
+		}
+
+		this.#flowListTimer = setTimeout(() => void this.#refreshFlowList(), FLOW_LIST_REFRESH_MS)
+	}
+
+	#reportError(error: unknown, context: string): void {
+		const message = error instanceof Error ? error.message : String(error)
+		this.log('error', `${context}: ${message}`)
+
+		if (error instanceof TimbraApiError && error.isAuthenticationFailure) {
+			this.updateStatus(InstanceStatus.AuthenticationFailure, 'The API key was rejected')
+		} else if (error instanceof TimbraApiError && error.status === undefined) {
+			this.updateStatus(InstanceStatus.ConnectionFailure, message)
+		}
+	}
+
+	#stopTimers(): void {
+		clearTimeout(this.#pollTimer)
+		clearTimeout(this.#flowListTimer)
+	}
+}
+
+function namesOnly(flow: Flow): [string, string] {
+	return [flow.flow_id, flow.name]
+}
