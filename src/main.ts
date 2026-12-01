@@ -47,6 +47,10 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	readonly #flowsInUse = new Map<string, string>()
 	#pollTimer: NodeJS.Timeout | undefined
 	#flowListTimer: NodeJS.Timeout | undefined
+	// Goes up whenever the settings change. A polling round that started under
+	// older settings sees the change when it finishes, and stops instead of
+	// running alongside the new loop.
+	#generation = 0
 
 	// Read-only views for the actions, feedbacks, variables and presets. Only
 	// this class changes the state behind them.
@@ -65,11 +69,13 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 
 	async destroy(): Promise<void> {
 		this.#stopTimers()
+		this.#generation++
 	}
 
 	async configUpdated(config: ModuleConfig, secrets: ModuleSecrets): Promise<void> {
 		this.config = config
 		this.#stopTimers()
+		this.#generation++
 		this.#statuses.clear()
 
 		if (!secrets.api_key) {
@@ -85,9 +91,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		})
 		this.updateStatus(InstanceStatus.Connecting)
 
-		await this.#refreshFlowList()
+		await this.#refreshFlowList(this.#generation)
 		// Each polling round catches and reports its own errors.
-		void this.#poll()
+		void this.#poll(this.#generation)
 	}
 
 	getConfigFields(): SomeCompanionConfigField[] {
@@ -150,15 +156,16 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 
 	// Polls one round, then schedules the next, so a slow response can't make
 	// rounds pile up behind each other.
-	async #poll(): Promise<void> {
+	async #poll(generation: number): Promise<void> {
 		await Promise.all([...this.#watchedFlowIds()].map(async (flowId) => this.refreshStatus(flowId)))
 
 		const intervalSeconds = Math.max(1, this.config.poll_interval || 2)
+		if (generation !== this.#generation) return
 		// The next round catches and reports its own errors, like this one
-		this.#pollTimer = setTimeout(() => void this.#poll(), intervalSeconds * 1000)
+		this.#pollTimer = setTimeout(() => void this.#poll(generation), intervalSeconds * 1000)
 	}
 
-	async #refreshFlowList(): Promise<void> {
+	async #refreshFlowList(generation: number): Promise<void> {
 		if (!this.#client) return
 
 		try {
@@ -174,8 +181,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			this.#reportError(error, 'Could not list flows')
 		}
 
+		if (generation !== this.#generation) return
 		// The next refresh catches and reports its own errors, like this one
-		this.#flowListTimer = setTimeout(() => void this.#refreshFlowList(), FLOW_LIST_REFRESH_MS)
+		this.#flowListTimer = setTimeout(() => void this.#refreshFlowList(generation), FLOW_LIST_REFRESH_MS)
 	}
 
 	#reportError(error: unknown, context: string): void {
