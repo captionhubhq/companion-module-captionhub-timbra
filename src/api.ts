@@ -7,6 +7,7 @@
 
 import { type Static, Type, type TSchema } from 'typebox'
 import { Value } from 'typebox/value'
+import packageJson from '../package.json' with { type: 'json' }
 
 // The phases a flow moves through, as the API's status endpoint reports them.
 const FlowPhase = Type.Union([
@@ -64,6 +65,9 @@ export class TimbraApiError extends Error {
 	}
 }
 
+// Tells CaptionHub which integration, and which version of it, sent a request.
+const USER_AGENT = `companion-module-captionhub-timbra/${packageJson.version}`
+
 // Long enough for a slow API response, short enough that a dropped
 // connection shows on the buttons within one polling round.
 const REQUEST_TIMEOUT_MS = 10_000
@@ -106,7 +110,11 @@ export class TimbraClient {
 		try {
 			response = await this.#fetch(`${this.#apiUrl}${path}`, {
 				method,
-				headers: { Authorization: this.#authorization, Accept: 'application/json' },
+				headers: {
+					Authorization: this.#authorization,
+					Accept: 'application/json',
+					'User-Agent': USER_AGENT,
+				},
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			})
 		} catch (error) {

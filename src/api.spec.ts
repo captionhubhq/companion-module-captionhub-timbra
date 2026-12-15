@@ -52,6 +52,15 @@ describe('TimbraClient', () => {
 		expect(fetchMock.mock.calls[0][0]).toBe('https://app.captionhub.com/api/v1/timbra')
 	})
 
+	it('names the module and its version in the user agent', async () => {
+		const { client, fetchMock } = clientWith(async () => Response.json([]))
+
+		await client.getFlows()
+
+		const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>
+		expect(headers['User-Agent']).toMatch(/^companion-module-captionhub-timbra\/\d+\.\d+\.\d+$/)
+	})
+
 	it('rejects a response in a shape the module does not expect', async () => {
 		const { client } = clientWith(async () => Response.json({ state: 'stopped', phase: 'paused' }))
 
