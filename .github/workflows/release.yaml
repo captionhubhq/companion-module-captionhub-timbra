@@ -1,32 +1,71 @@
 name: Release
 
+# Publishes a GitHub release, with a packaged module attached, whenever a merge
+# to main changes the version in package.json. The release creates the vX.Y.Z
+# tag that the Bitfocus Developer Portal asks for when submitting a version.
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
+  tag:
+    name: Tag new version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Needed to create the tag and the release
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Create release for a new version
+        id: release
+        # Every merge to main runs this, so a version that already has a release
+        # is skipped. A version with a suffix, such as 1.2.3-beta.1, becomes a
+        # prerelease.
+        run: |
+          VERSION=$(jq -r .version package.json)
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG already has a release"
+            exit 0
+          fi
+          PRERELEASE=false
+          [[ "$VERSION" == *-* ]] && PRERELEASE=true
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$TAG" --generate-notes --prerelease="$PRERELEASE"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # A release created with GITHUB_TOKEN doesn't start other workflows, so the
+  # package is built here rather than by a workflow listening for releases.
   package:
     name: Package module
-
-    # The template itself cannot be packaged, as its manifest still holds placeholders
-    if: ${{ !contains(github.repository, 'companion-module-template-') }}
+    needs: tag
+    if: ${{ needs.tag.outputs.tag != '' }}
 
     permissions:
       packages: read
 
     uses: bitfocus/actions/.github/workflows/module-checks.yaml@main
     with:
-      # A release can be published against any tag, not just the default branch
-      git-ref: ${{ github.event.release.tag_name }}
-      prerelease: ${{ github.event.release.prerelease }}
+      git-ref: ${{ needs.tag.outputs.tag }}
+      prerelease: ${{ needs.tag.outputs.prerelease == 'true' }}
       upload-artifact: true
 
   attach:
     name: Attach package to release
-    needs: package
+    needs: [tag, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -50,4 +89,4 @@ jobs:
           gh release upload "$TAG" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ needs.tag.outputs.tag }}
