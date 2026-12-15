@@ -2,6 +2,8 @@
 
 Control Timbra live captioning flows from your buttons: start and stop a flow, mute its captions, and see what it is doing.
 
+The CaptionHub knowledgebase explains how to [control Timbra with Bitfocus Companion](https://support.captionhub.com/timbra/anHrwmAnQCHCsf4DjG5uGX/control-timbra-with-bitfocus-companion-beta/9dLAQ2PKcBMCviP7mPVzpM), from installing the module to adding buttons.
+
 ### Setting up
 
 1. In CaptionHub, open Team settings, then API keys, and create a key.
