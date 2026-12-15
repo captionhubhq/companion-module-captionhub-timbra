@@ -1,6 +1,6 @@
 # companion-module-captionhub-timbra
 
-A [Bitfocus Companion](https://bitfocus.io/companion) module for CaptionHub Timbra live captioning. See [HELP.md](./companion/HELP.md) for what it does and [LICENSE](./LICENSE).
+A [Bitfocus Companion](https://bitfocus.io/companion) module for CaptionHub Timbra live captioning. See [HELP.md](./companion/HELP.md) for what it does, the [knowledgebase article](https://support.captionhub.com/timbra/anHrwmAnQCHCsf4DjG5uGX/control-timbra-with-bitfocus-companion-beta/9dLAQ2PKcBMCviP7mPVzpM) for how to set it up, and [LICENSE](./LICENSE).
 
 It needs Companion 4.3 or later.
 
